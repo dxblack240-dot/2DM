@@ -23,8 +23,6 @@ jobs:
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-      STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v4
@@ -40,21 +38,42 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode keystore
+      # Jika secret keystore ada -> pakai. Jika kosong -> buat keystore sementara
+      # supaya build tetap berhasil (APK tetap bisa dipasang, tetapi tanda tangannya
+      # berbeda tiap rilis sehingga tidak bisa "update" di atas versi sebelumnya).
+      - name: Prepare keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret KEYSTORE_BASE64 kosong"; exit 1
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "Memakai keystore dari secret."
+            if [ -z "$SECRET_STORE_PASSWORD" ] || [ -z "$SECRET_KEY_PASSWORD" ]; then
+              echo "::error::Secret STORE_PASSWORD / KEY_PASSWORD kosong."; exit 1
+            fi
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$KEYSTORE_PATH"
+            STORE_PW="$SECRET_STORE_PASSWORD"
+            KEY_PW="$SECRET_KEY_PASSWORD"
+          else
+            echo "::warning::Secret KEYSTORE_BASE64 tidak ditemukan. Membuat keystore SEMENTARA. APK tidak bisa meng-update versi yang dipasang dari rilis lain."
+            STORE_PW="$(openssl rand -hex 16)"
+            KEY_PW="$STORE_PW"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" -alias upload \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$STORE_PW" -keypass "$KEY_PW" \
+              -dname "CN=2DM, OU=CI, O=2DM, C=ID"
           fi
-          # buang spasi/baris baru/CR yang mungkin ikut tertempel
-          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$KEYSTORE_PATH"
-          ls -l "$KEYSTORE_PATH"
+          echo "::add-mask::$STORE_PW"
+          echo "::add-mask::$KEY_PW"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
 
       - name: Verify keystore
         run: |
           keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload \
-            || { echo "::error::Keystore tidak valid / password salah / alias bukan 'upload'. Cek secret KEYSTORE_BASE64, STORE_PASSWORD."; exit 1; }
+            || { echo "::error::Keystore tidak valid, password salah, atau alias bukan 'upload'."; exit 1; }
 
       - name: Build release APK
         run: |
@@ -87,3 +106,4 @@ jobs:
       - name: Cleanup keystore
         if: always()
         run: rm -f "$KEYSTORE_PATH"
+        
