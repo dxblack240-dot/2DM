@@ -41,7 +41,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Decode keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret KEYSTORE_BASE64 kosong"; exit 1
+          fi
+          # buang spasi/baris baru/CR yang mungkin ikut tertempel
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 -d > "$KEYSTORE_PATH"
+          ls -l "$KEYSTORE_PATH"
+
+      - name: Verify keystore
+        run: |
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload \
+            || { echo "::error::Keystore tidak valid / password salah / alias bukan 'upload'. Cek secret KEYSTORE_BASE64, STORE_PASSWORD."; exit 1; }
 
       - name: Build release APK
         run: |
