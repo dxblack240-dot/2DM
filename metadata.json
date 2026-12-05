@@ -1,0 +1,6 @@
+{
+  "name": "Lombang",
+  "description": "UnduhKu (Lombang) — Pengelola unduhan multi-koneksi, konverter video ke MP3/M4A, pemutar media, browser privat, dan brankas terenkripsi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
